@@ -1,18 +1,22 @@
-# FitFindr — Milestone 3 Test Summary
+# FitFindr — Milestone 3 & 4 Test Summary
 
 **Date:** 2026-06-14
-**Scope:** `tools.py` — the three required tools (`search_listings`, `suggest_outfit`, `create_fit_card`)
+**Scope:** `tools.py` (Milestone 3 — the three required tools `search_listings`, `suggest_outfit`, `create_fit_card`) and `agent.py` (Milestone 4 — the `parse_query` helper and `run_agent` planning loop)
 **Environment:** Python 3.12.3, pytest 9.1.0, groq 0.15.0, model `llama-3.3-70b-versatile`
+
+Run the whole suite offline (LLM/tool calls are monkeypatched, so no API key or network is required):
+
+```
+$ .venv/bin/python -m pytest tests/ -v
+```
+
+**Result: 19 passed in ~0.22s** (10 tool tests + 9 agent tests).
 
 ---
 
-## 1. Automated tests (`tests/test_tools.py`)
+## 1. Milestone 3 — tool tests (`tests/test_tools.py`)
 
-Run offline — the Groq call (`tools._call_llm`) is monkeypatched, so no API key or network is required.
-
-```
-$ .venv/bin/python -m pytest tests/test_tools.py -v
-```
+Run offline — the Groq call (`tools._call_llm`) is monkeypatched.
 
 | # | Test | Covers | Result |
 |---|------|--------|--------|
@@ -33,7 +37,29 @@ The five required cases are covered by tests 1, 2, 3, 5, and 8; the rest are add
 
 ---
 
-## 2. Live API smoke test
+## 2. Milestone 4 — planning-loop tests (`tests/test_agent.py`)
+
+Run offline — the three tools (`search_listings`, `suggest_outfit`, `create_fit_card`) are monkeypatched at the agent module level, so each test drives a specific branch of `run_agent` deterministically. `parse_query` is a pure regex helper tested directly.
+
+| # | Test | Covers | Result |
+|---|------|--------|--------|
+| 1 | `test_parse_query_price_and_size` | Extracts `$30` + `size M` | ✅ PASS |
+| 2 | `test_parse_query_numeric_shoe_size` | Numeric shoe size (`size 8`) | ✅ PASS |
+| 3 | `test_parse_query_word_size_and_dollars` | Word size (`medium`→`M`) + strips "dollars" | ✅ PASS |
+| 4 | `test_parse_query_no_filters` | No price/size → clean description pass-through | ✅ PASS |
+| 5 | `test_run_agent_happy_path` | All session fields populated; call order search→outfit→card | ✅ PASS |
+| 6 | `test_run_agent_selects_top_result` | `selected_item is results[0]` | ✅ PASS |
+| 7 | `test_run_agent_no_results_returns_early` | Empty search → `error` set; tools **not** called | ✅ PASS |
+| 8 | `test_run_agent_empty_outfit_returns_early` | Empty outfit → `error` set; `create_fit_card` **not** called | ✅ PASS |
+| 9 | `test_run_agent_empty_wardrobe_still_completes` | Empty wardrobe completes (handled in `suggest_outfit`) | ✅ PASS |
+
+**Result: 9 passed.**
+
+Tests 7 and 8 are the key Milestone 4 correctness guards — the mocked tools raise `AssertionError` if called, proving the loop does **not** call `suggest_outfit` when search returns `[]`, and does **not** call `create_fit_card` when the outfit suggestion is empty.
+
+---
+
+## 3. Live API smoke test
 
 Run against the real Groq API (`GROQ_API_KEY` from `.env`) to confirm end-to-end behavior beyond the mocked unit tests.
 
@@ -65,9 +91,11 @@ Named specific wardrobe pieces with reasoning:
 
 | Check | Status |
 |-------|--------|
-| Automated unit tests (offline, mocked LLM) | ✅ 10/10 passed |
-| Required test cases (search results, empty results, max_price, empty wardrobe, empty outfit) | ✅ all covered |
-| Live Groq API integration (all three tools) | ✅ verified end-to-end |
+| Automated tests (offline, mocked LLM/tools) | ✅ 19/19 passed (10 tools + 9 agent) |
+| Milestone 3 required cases (search results, empty results, max_price, empty wardrobe, empty outfit) | ✅ all covered |
+| Milestone 4 branches (parse_query, happy path, no-results early return, empty-outfit early return) | ✅ all covered |
+| "Don't call suggest_outfit on `[]`" / "don't call create_fit_card on empty outfit" guards | ✅ asserted in tests 7 & 8 |
+| Live Groq API integration (all three tools + full `run_agent` pipeline) | ✅ verified end-to-end |
 | Function signatures preserved per planning.md | ✅ unchanged |
 
-Milestone 3 is complete and verified — both offline and against the live API.
+Milestones 3 and 4 are complete and verified — both offline (19/19 tests) and against the live API.

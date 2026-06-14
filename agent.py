@@ -18,7 +18,86 @@ Usage (once implemented):
     print(result["error"])   # None on success
 """
 
+import re
+
 from tools import search_listings, suggest_outfit, create_fit_card
+
+
+# ── query parsing ─────────────────────────────────────────────────────────────
+
+# Word-form sizes mapped to the letter codes used in the listings dataset.
+_WORD_SIZES = {
+    "xxs": "XXS", "xs": "XS",
+    "small": "S",
+    "medium": "M",
+    "large": "L",
+    "x-large": "XL", "xl": "XL", "extra large": "XL", "extra-large": "XL",
+    "xxl": "XXL",
+}
+
+
+def parse_query(query: str) -> dict:
+    """
+    Parse a natural-language query into search parameters using regex/string
+    parsing only (no LLM).
+
+    Extracts:
+        - max_price (float | None): from "under $30", "less than 40", "$25", etc.
+        - size (str | None): from "size M", "size 8", or word forms like "medium".
+        - description (str): the remaining keywords, with the matched price and
+          size phrases stripped out.
+
+    Returns a dict: {"description": str, "size": str | None, "max_price": float | None}
+    """
+    text = query or ""
+    max_price: float | None = None
+    size: str | None = None
+
+    # --- max_price -----------------------------------------------------------
+    # "under $30", "below 30", "less than $40", "cheaper than 25"
+    price_match = re.search(
+        r"(?:under|below|less than|cheaper than|max|at most)\s*\$?\s*"
+        r"(\d+(?:\.\d+)?)\s*(?:dollars?|bucks?)?",
+        text, re.IGNORECASE,
+    )
+    if not price_match:
+        # Bare "$30" / "30 dollars"
+        price_match = re.search(
+            r"\$\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*dollars?",
+            text, re.IGNORECASE,
+        )
+    if price_match:
+        raw = next(g for g in price_match.groups() if g is not None)
+        max_price = float(raw)
+        text = text[: price_match.start()] + " " + text[price_match.end():]
+
+    # --- size ----------------------------------------------------------------
+    # Explicit "size M", "size 8", "size: XS", "in size M"
+    size_match = re.search(
+        r"\bsize\s*:?\s*([A-Za-z]{1,3}|\d+(?:\.\d+)?|US\s*\d+(?:\.\d+)?)",
+        text, re.IGNORECASE,
+    )
+    if size_match:
+        token = size_match.group(1).strip()
+        size = _WORD_SIZES.get(token.lower(), token.upper())
+        text = text[: size_match.start()] + " " + text[size_match.end():]
+    else:
+        # Word-form sizes anywhere in the text ("a medium tee", "extra large")
+        word_match = re.search(
+            r"\b(xxs|xs|small|medium|large|extra[\s-]large|x-large|xxl)\b",
+            text, re.IGNORECASE,
+        )
+        if word_match:
+            size = _WORD_SIZES[word_match.group(1).lower().replace(" ", "-")
+                               if "extra" in word_match.group(1).lower()
+                               else word_match.group(1).lower()]
+            text = text[: word_match.start()] + " " + text[word_match.end():]
+
+    # --- description ---------------------------------------------------------
+    # Collapse whitespace left behind after stripping the matched phrases.
+    description = re.sub(r"\s+", " ", text).strip(" ,.-")
+
+    return {"description": description, "size": size, "max_price": max_price}
 
 
 # ── session state ─────────────────────────────────────────────────────────────
@@ -92,9 +171,54 @@ def run_agent(query: str, wardrobe: dict) -> dict:
     Before writing code, complete the Planning Loop and State Management sections
     of planning.md — your implementation should match what you described there.
     """
-    # TODO: implement the planning loop
+    # Step 1: initialize the session — the single source of truth for this run.
     session = _new_session(query, wardrobe)
-    session["error"] = "Planning loop not yet implemented."
+
+    # Step 2: parse the query into search parameters (regex, not an LLM).
+    session["parsed"] = parse_query(query)
+    parsed = session["parsed"]
+
+    # Step 3: search the listings dataset.
+    session["search_results"] = search_listings(
+        parsed["description"], parsed["size"], parsed["max_price"]
+    )
+
+    # Early return: no matches — do NOT proceed to suggest_outfit.
+    if not session["search_results"]:
+        bits = [f"'{parsed['description']}'"] if parsed["description"] else []
+        if parsed["size"]:
+            bits.append(f"size {parsed['size']}")
+        if parsed["max_price"] is not None:
+            bits.append(f"under ${parsed['max_price']:.0f}")
+        criteria = " · ".join(bits) if bits else "your search"
+        session["error"] = (
+            f"No listings matched {criteria}. Try loosening the size or price, "
+            "or describing the item with different keywords."
+        )
+        return session
+
+    # Step 4: select the top-ranked result.
+    session["selected_item"] = session["search_results"][0]
+
+    # Step 5: suggest an outfit using the selected item and the wardrobe.
+    session["outfit_suggestion"] = suggest_outfit(
+        session["selected_item"], session["wardrobe"]
+    )
+
+    # Early return: no outfit — do NOT proceed to create_fit_card.
+    if not session["outfit_suggestion"] or not session["outfit_suggestion"].strip():
+        session["error"] = (
+            "Found a listing but couldn't generate an outfit suggestion. "
+            "Please try again."
+        )
+        return session
+
+    # Step 6: generate the shareable fit card.
+    session["fit_card"] = create_fit_card(
+        session["outfit_suggestion"], session["selected_item"]
+    )
+
+    # Step 7: return the completed session (error is None on success).
     return session
 
 

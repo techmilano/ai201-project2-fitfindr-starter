@@ -43,8 +43,42 @@ def handle_query(user_query: str, wardrobe_choice: str) -> tuple[str, str, str]:
            string and return it along with session["outfit_suggestion"] and
            session["fit_card"].
     """
-    # TODO: implement this function
-    return "Agent not yet implemented.", "", ""
+    # 1. Guard against an empty / whitespace-only query.
+    if not user_query or not user_query.strip():
+        return "Please enter what you are looking for.", "", ""
+
+    # 2. Select the wardrobe based on the radio choice.
+    if wardrobe_choice == "Empty wardrobe (new user)":
+        wardrobe = get_empty_wardrobe()
+    else:
+        wardrobe = get_example_wardrobe()
+
+    # 3. Run the planning loop.
+    session = run_agent(user_query, wardrobe)
+
+    # 4. Early exit: the interaction ended with an error.
+    if session["error"] is not None:
+        return session["error"], "", ""
+
+    # 5. Format the selected listing into readable text.
+    item = session["selected_item"]
+    colors = ", ".join(item.get("colors", []) or [])
+    brand = item.get("brand") or "Unbranded"
+    price = item.get("price")
+    price_str = f"${price:.2f}" if isinstance(price, (int, float)) else "—"
+    listing_text = (
+        f"{item.get('title', 'Untitled')}\n"
+        f"Price: {price_str}\n"
+        f"Platform: {item.get('platform', '—')}\n"
+        f"Condition: {item.get('condition', '—')}\n"
+        f"Size: {item.get('size', '—')}\n"
+        f"Brand: {brand}\n"
+        f"Colors: {colors or '—'}\n\n"
+        f"{item.get('description', '')}"
+    )
+
+    # 6. Return the three panels.
+    return listing_text, session["outfit_suggestion"], session["fit_card"]
 
 
 # ── interface ─────────────────────────────────────────────────────────────────
