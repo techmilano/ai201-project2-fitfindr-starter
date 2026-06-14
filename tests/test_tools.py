@@ -45,6 +45,15 @@ def test_search_results_sorted_by_relevance():
     assert scores == sorted(scores, reverse=True)
 
 
+def test_search_keyword_no_match_returns_empty():
+    """
+    Failure mode (Milestone 5): keyword scoring drops every listing — with no
+    size/price filters applied — still returns [] and does not raise.
+    """
+    results = tools.search_listings("xyzzy zzzznonexistentkeyword qwerty")
+    assert results == []
+
+
 # ── suggest_outfit ─────────────────────────────────────────────────────────────
 
 def test_suggest_outfit_handles_empty_wardrobe(monkeypatch):
