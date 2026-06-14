@@ -5,7 +5,8 @@
 > Your planning.md will be reviewed as part of your submission.
 > Update it before starting any stretch features.
 
----
+## Description---
+FitFindr helps a user find a secondhand clothing item, compare it against their current wardrobe, and generate a shareable outfit caption. The agent first parses the user's request into search parameters, calls search_listings, and stops early with a helpful message if no listings are found. If a listing is found, the selected item is saved in session state, passed to suggest_outfit with the wardrobe, and then the outfit suggestion is passed to create_fit_card.
 
 ## Tools
 
